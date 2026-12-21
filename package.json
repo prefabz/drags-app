@@ -1,8 +1,8 @@
 {
-  "name": "drags-audio",
-  "productName": "drags.lol Audio",
+  "name": "drags-app",
+  "productName": "drags.lol",
   "version": "1.0.0",
-  "description": "Plays your drags.lol TTS as its own app, so TikTok LIVE Studio can add it as an audio source",
+  "description": "drags.lol desktop app: the site in its own window, with TTS and Sound Alerts playing from the app for LIVE Studio",
   "main": "main.js",
   "author": "Prefabz",
   "private": true,
@@ -11,9 +11,9 @@
     "dist": "electron-builder --win nsis"
   },
   "build": {
-    "appId": "lol.drags.audio",
-    "productName": "drags.lol Audio",
-    "executableName": "drags.lol Audio",
+    "appId": "lol.drags.app",
+    "productName": "drags.lol",
+    "executableName": "drags.lol",
     "files": [
       "main.js",
       "preload.js",
@@ -29,8 +29,9 @@
       "perMachine": false,
       "runAfterFinish": true,
       "createDesktopShortcut": true,
-      "shortcutName": "drags.lol Audio"
-    }
+      "shortcutName": "drags.lol"
+    },
+    "artifactName": "drags.lol Setup ${version}.${ext}"
   },
   "devDependencies": {
     "electron": "^45.8.2",
