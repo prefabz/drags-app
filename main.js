@@ -8,6 +8,10 @@ const fs = require("fs");
 const SITE = "https://drags.lol";
 const SB_HOST = "bttlhurznxlxkhndyxrx.supabase.co";
 app.setAppUserModelId("lol.drags.app");
+// dev testing only (never in the installed app): --room=<room> skips the login lookup, runs with its own profile and a
+// hidden site window, and logs what it would show
+const TEST_ROOM = !app.isPackaged && (process.argv.find((a) => a.startsWith("--room=")) || "").slice(7).replace(/[^a-z0-9]/gi, "");
+if (TEST_ROOM) app.setPath("userData", path.join(app.getPath("temp"), "drags-app-test"));
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const CFG = () => path.join(app.getPath("userData"), "config.json");
@@ -100,6 +104,7 @@ ipcMain.handle("test", async () => {
 const ours = (url) => { try { const u = new URL(url); return u.protocol === "https:" && /^(www\.)?drags\.lol$/.test(u.hostname); } catch { return false; } };
 const authHost = (url) => { try { return /(^|\.)discord\.com$|(^|\.)supabase\.co$/.test(new URL(url).hostname); } catch { return false; } };
 function googleNote() {
+  if (TEST_ROOM) { console.log("TEST google-note"); return; }
   dialog.showMessageBox(win, {
     type: "info", title: "Sign in with your email", buttons: ["OK"],
     message: "Google sign-in doesn't work inside apps (Google blocks it).",
@@ -108,7 +113,7 @@ function googleNote() {
 }
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 420, minHeight: 600, title: "drags.lol", backgroundColor: "#0d100b",
+    width: 1280, height: 860, minWidth: 420, minHeight: 600, title: "drags.lol", backgroundColor: "#0d100b", show: !TEST_ROOM,
     icon: path.join(__dirname, "build", "icon.png"), autoHideMenuBar: false,
     webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
@@ -118,6 +123,7 @@ function createWindow() {
     if (ours(url) || authHost(url)) return;
     e.preventDefault();
     if (/accounts\.google\.com/.test(url)) { googleNote(); return; }
+    if (TEST_ROOM) { console.log("TEST external", url); return; }
     if (/^https?:/.test(url)) shell.openExternal(url);
   };
   wc.on("will-navigate", route);
@@ -171,6 +177,16 @@ app.whenReady().then(() => {
   hookAuth();
   keepAudio();
   createWindow();
+  if (TEST_ROOM) {
+    room = TEST_ROOM; restartPlayers();
+    for (const k of ["tts", "sounds"]) players[k] && players[k].webContents.on("did-finish-load", () => console.log("TEST player loaded", k));
+    setTimeout(async () => { const w = players.tts; const r = await w.webContents.executeJavaScript(`new Audio(${JSON.stringify(`${SITE}/api/live/tts?room=${TEST_ROOM}&prev=1`)}).play().then(() => "played", (e) => "fail " + e)`); console.log("TEST preview", r); }, 8000);
+    // the Google button and an outside link, as the site window would hit them
+    setTimeout(() => { win.webContents.executeJavaScript(`location.href = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x"`); }, 12000);
+    setTimeout(() => { win.webContents.executeJavaScript(`location.href = "https://www.tiktok.com/@prefabz"`); }, 13000);
+    setTimeout(() => console.log("TEST site url", win.webContents.getURL()), 15000);
+    return;
+  }
   if (!cfg.seen || process.argv.some((a) => a.startsWith("--shot="))) openSetup();
 });
 app.on("window-all-closed", () => app.quit());
