@@ -153,11 +153,23 @@ function menu() {
   ]));
 }
 
+// LIVE Studio's Application list only shows apps that have sound playing, so the app keeps a silent sound channel open
+// from the start: "drags.lol" can be added in LIVE Studio before anyone logs in or any TTS plays
+let keep = null;
+function keepAudio() {
+  keep = new BrowserWindow({ show: false, skipTaskbar: true, webPreferences: { backgroundThrottling: false, autoplayPolicy: "no-user-gesture-required", sandbox: true } });
+  // a 10 Hz tone at -80 dB: nobody can hear it, but Windows counts the app as playing (pure silence doesn't count)
+  const js = "(()=>{const c=new AudioContext();const o=c.createOscillator();o.frequency.value=10;const g=c.createGain();g.gain.value=0.0001;o.connect(g).connect(c.destination);o.start();setInterval(()=>{if(c.state!=='running')c.resume()},2000);return true})()";
+  keep.loadURL("about:blank").then(() => keep.webContents.executeJavaScript(js)).catch(() => {});
+  keep.webContents.on("render-process-gone", () => setTimeout(() => { if (keep && !keep.isDestroyed()) keep.destroy(); keepAudio(); }, 2000));
+}
+
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => {
   cfg = { ...cfg, ...load() };
   menu();
   hookAuth();
+  keepAudio();
   createWindow();
   if (!cfg.seen || process.argv.some((a) => a.startsWith("--shot="))) openSetup();
 });

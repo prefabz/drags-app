@@ -1,7 +1,7 @@
 {
   "name": "drags-app",
   "productName": "drags.lol",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "drags.lol desktop app: the site in its own window, with TTS and Sound Alerts playing from the app for LIVE Studio",
   "main": "main.js",
   "author": "Prefabz",
