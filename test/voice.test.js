@@ -1,5 +1,5 @@
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("fs"), path = require("path"), { EventEmitter } = require("events");
-const { makeWords, number, ordinal, SLANG } = require("../voice/words.js"), { makeHost, answer, newer } = require("../voice/host.js"), { makeEngine, VOICES, DEFAULT, trim } = require("../voice/engine.js");
+const { makeWords, number, ordinal, SLANG } = require("../voice/words.js"), { makeHost, answer } = require("../voice/host.js"), { makeEngine, VOICES, DEFAULT, trim } = require("../voice/engine.js");
 const dir = path.join(__dirname, "..", "voice", "data"), json = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")), vocab = json("tokenizer.json").model.vocab, say = makeWords(json("us_gold.json"), json("us_silver.json"));
 const known = (p) => [...p].every((c) => vocab[c] !== undefined);
 
@@ -39,7 +39,6 @@ test("what the page gets", async () => {
   const s = await get("/say?t=hey%20you"); assert.deepEqual([s.status, s.headers.get("content-type"), await s.text()], [200, "audio/wav", "am_puck:hey you"]);
   assert.deepEqual([(await get("/say?t=")).status, (await get("/say?t=slow")).status, (await get("/x")).status], [422, 503, 404]);
 });
-test("which version is newer", () => { for (const [a, b, y] of [["v1.1.0", "1.0.1", true], ["1.0.1", "1.1.0", false], ["v1.10.0", "1.9.9", true], ["v1.1.0", "1.1.0", false], ["v2.0.0", "1.99.99", true]]) assert.equal(newer(a, b), y, a + b); });
 test("the real voice: every voice says something, lines asked at once come out in order, the second time costs nothing", async () => {
   const e = await makeEngine({ ort: require("onnxruntime-node"), dir, threads: 4 });
   for (const v of Object.keys(VOICES)) { const w = await e.say("lol", v); assert.equal(w.toString("latin1", 0, 4), "RIFF"); assert.ok(w.length > 12000 && w.length < 100000, `${v} ${w.length}`); }

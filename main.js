@@ -5,7 +5,8 @@ const { app, BrowserWindow, ipcMain, shell, session, dialog, Menu, protocol, uti
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
-const { makeHost, answer, newer } = require("./voice/host.js");
+const { makeHost, answer } = require("./voice/host.js");
+const { makeUpdate } = require("./update.js");
 const { VOICES, DEFAULT } = require("./voice/engine.js");
 
 // (--site=http://localhost:3100 tries a site that isn't live yet: from the source only, never in the installed app)
@@ -113,16 +114,24 @@ ipcMain.handle("test", async () => {
   try { return await play(`${SITE}/api/live/tts?room=${room}&prev=1`); } catch { return false; }
 });
 
-// a newer app on GitHub: says so once per version, the button opens the download
-async function checkNew() {
-  try {
-    const r = await fetch("https://api.github.com/repos/prefabz/drags-app/releases/latest", { signal: AbortSignal.timeout(10_000) });
-    const tag = r.ok ? String((await r.json()).tag_name ?? "") : "";
-    if (!/^v\d+\.\d+\.\d+$/.test(tag) || !newer(tag, app.getVersion()) || cfg.told === tag || !win) return;
-    cfg.told = tag; save();
-    const { response } = await dialog.showMessageBox(win, { type: "info", title: "New version", buttons: ["Download", "Later"], cancelId: 1, message: "A new drags.lol app is ready.", detail: "Download it and open it. It takes over from this one, and you stay logged in." });
-    if (response === 0) shell.openExternal("https://github.com/prefabz/drags-app/releases/latest/download/drags.lol-Setup.exe");
-  } catch {}
+// ---- the app updates itself (update.js) ----
+async function liveNow() {
+  const uid = auth && jwtSub(auth.bearer); if (!uid) return false;
+  const r = await fetch(`https://${SB_HOST}/rest/v1/stream_hosts?select=tiktok_live&user_id=eq.${encodeURIComponent(uid)}`, { headers: { apikey: auth.key, Authorization: auth.bearer }, signal: AbortSignal.timeout(10_000) });
+  return r.ok && (await r.json())[0]?.tiktok_live === true;
+}
+let updater = null;
+function startUpdates() {
+  if (!app.isPackaged) return;
+  updater = require("electron-updater").autoUpdater;
+  makeUpdate({
+    updater, live: liveNow, log: (x) => console.log(x), ready: (v) => menu(v),
+    stuck: async () => {
+      if (!win) return;
+      const { response } = await dialog.showMessageBox(win, { type: "info", title: "New version", buttons: ["Download", "Later"], cancelId: 1, message: "A new drags.lol app is ready.", detail: "It couldn't update by itself. Download it and open it. It takes over from this one, and you stay logged in." });
+      if (response === 0) shell.openExternal("https://github.com/prefabz/drags-app/releases/latest/download/drags.lol-Setup.exe");
+    },
+  }).start();
 }
 
 // ---- the main window: the site itself ----
@@ -170,9 +179,11 @@ function createWindow() {
   if (shot) wc.once("did-finish-load", () => setTimeout(async () => { fs.writeFileSync(shot, (await wc.capturePage()).toPNG()); app.quit(); }, 5000));
 }
 
-function menu() {
+/** next = a newer version that is here already: it goes in when the app closes, or now if they want */
+function menu(next) {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: "App", submenu: [
+    { label: next ? "App (update ready)" : "App", submenu: [
+      ...(next ? [{ label: `Update to ${next} now (restarts the app)`, click: () => updater.quitAndInstall(true, true) }, { type: "separator" }] : []),
       { label: "LIVE Studio sound setup", click: openSetup },
       { label: "Stream tools", click: () => win && win.loadURL(`${SITE}/stream`) },
       { label: "Reload", accelerator: "F5", click: () => win && win.webContents.reload() },
@@ -221,7 +232,7 @@ app.whenReady().then(() => {
     setTimeout(() => console.log("TEST site url", win.webContents.getURL()), 15000);
     return;
   }
-  setTimeout(checkNew, 20_000); setInterval(checkNew, 12 * 3600_000);
+  startUpdates();
   if (!cfg.seen || process.argv.some((a) => a.startsWith("--shot="))) openSetup();
 });
 app.on("window-all-closed", () => app.quit());

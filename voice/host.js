@@ -45,6 +45,4 @@ async function answer(url, host, picked, origin) {
     return wav ? new Response(wav, { headers: { ...h, "Content-Type": "audio/wav", "Content-Length": String(wav.length) } }) : j({ error: "not a line for this voice" }, 422);
   } catch (e) { return j({ error: String(e.message) }, 503); }
 }
-/** "1.10.0" is newer than "1.9.2" */
-const newer = (a, b) => { const x = String(a).replace(/^v/, "").split(".").map(Number), y = String(b).replace(/^v/, "").split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
-module.exports = { makeHost, answer, newer };
+module.exports = { makeHost, answer };
