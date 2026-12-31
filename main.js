@@ -8,7 +8,8 @@ const os = require("os");
 const { makeHost, answer, newer } = require("./voice/host.js");
 const { VOICES, DEFAULT } = require("./voice/engine.js");
 
-const SITE = "https://drags.lol";
+// (--site=http://localhost:3100 tries a site that isn't live yet: from the source only, never in the installed app)
+const SITE = (!app.isPackaged && (process.argv.find((a) => /^--site=http:\/\/localhost:\d+$/.test(a)) || "").slice(7)) || "https://drags.lol";
 const SB_HOST = "bttlhurznxlxkhndyxrx.supabase.co";
 app.setAppUserModelId("lol.drags.app");
 // the free voice, made on this PC (voice/): the TTS page plays drags-voice://app/say?t=... and asks the site only when this can't
