@@ -1,13 +1,22 @@
 // drags.lol desktop app: the whole drags.lol site in its own window, and the streamer's TTS + Sound Alerts playing from
 // this app in the background. LIVE Studio lists it under Audio mixer -> Application as "drags.lol", so Desktop audio
 // can stay muted (keeps Discord etc. off stream). Everything is the live site: site fixes show up here by themselves.
-const { app, BrowserWindow, ipcMain, shell, session, dialog, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, session, dialog, Menu, protocol, utilityProcess } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const os = require("os");
+const { makeHost, answer, newer } = require("./voice/host.js");
+const { VOICES, DEFAULT } = require("./voice/engine.js");
 
 const SITE = "https://drags.lol";
 const SB_HOST = "bttlhurznxlxkhndyxrx.supabase.co";
 app.setAppUserModelId("lol.drags.app");
+// the free voice, made on this PC (voice/): the TTS page plays drags-voice://app/say?t=... and asks the site only when this can't
+protocol.registerSchemesAsPrivileged([{ scheme: "drags-voice", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
+const VOICE_DIR = app.isPackaged ? path.join(process.resourcesPath, "voice") : path.join(__dirname, "voice", "data");
+// a quarter of the PC's threads, 2 to 4: more hardly makes it faster and the game needs them
+const voice = makeHost({ fork: () => utilityProcess.fork(path.join(__dirname, "voice", "run.js"), [VOICE_DIR, String(Math.max(2, Math.min(4, Math.floor(os.cpus().length / 4)))), picked()], { serviceName: "drags.lol voice" }) });
+function picked() { return Object.prototype.hasOwnProperty.call(VOICES, cfg.voice) ? cfg.voice : DEFAULT; }
 // dev testing only (never in the installed app): --room=<room> skips the login lookup, runs with its own profile and a
 // hidden site window, and logs what it would show
 const TEST_ROOM = !app.isPackaged && (process.argv.find((a) => a.startsWith("--room=")) || "").slice(7).replace(/[^a-z0-9]/gi, "");
@@ -77,7 +86,7 @@ async function findRoom() {
 }
 
 // ---- the setup screen (how to add it to LIVE Studio, on/off for each sound) ----
-function sendSetup() { if (setupWin && !setupWin.isDestroyed()) setupWin.webContents.send("state", { room, tts: cfg.tts, sounds: cfg.sounds }); }
+function sendSetup() { if (setupWin && !setupWin.isDestroyed()) setupWin.webContents.send("state", { room, tts: cfg.tts, sounds: cfg.sounds, voice: picked(), voices: VOICES }); }
 function openSetup() {
   if (setupWin && !setupWin.isDestroyed()) { setupWin.focus(); return; }
   setupWin = new BrowserWindow({
@@ -91,14 +100,29 @@ function openSetup() {
   const shot = !app.isPackaged && (process.argv.find((a) => a.startsWith("--shot=")) || "").slice(7);
   if (shot) setupWin.webContents.once("did-finish-load", () => setTimeout(async () => { fs.writeFileSync(shot, (await setupWin.webContents.capturePage()).toPNG()); app.quit(); }, 1500));
 }
-ipcMain.handle("state", () => ({ room, tts: cfg.tts, sounds: cfg.sounds }));
+ipcMain.handle("state", () => ({ room, tts: cfg.tts, sounds: cfg.sounds, voice: picked(), voices: VOICES }));
+ipcMain.handle("voice", (_e, v) => { if (!Object.prototype.hasOwnProperty.call(VOICES, v)) return; cfg.voice = v; save(); sendSetup(); });
 ipcMain.handle("set", (_e, kind, on) => { if (kind !== "tts" && kind !== "sounds") return; cfg[kind] = !!on; cfg.seen = true; save(); startPlayer(kind); sendSetup(); });
 ipcMain.handle("done", () => { cfg.seen = true; save(); if (setupWin) setupWin.close(); });
 ipcMain.handle("test", async () => {
   const w = players.tts;
   if (!room || !w || w.isDestroyed()) return false;
-  try { await w.webContents.executeJavaScript(`new Audio(${JSON.stringify(`${SITE}/api/live/tts?room=${room}&prev=1`)}).play().then(() => true)`); return true; } catch { return false; }
+  const play = (url) => w.webContents.executeJavaScript(`new Promise((ok, no) => { const a = new Audio(${JSON.stringify(url)}); a.onerror = () => no(); a.play().then(() => ok(true), no); })`);
+  try { return await play("drags-voice://app/say?t=" + encodeURIComponent("Welcome to the stream! Thanks for joining us.")); } catch {}
+  try { return await play(`${SITE}/api/live/tts?room=${room}&prev=1`); } catch { return false; }
 });
+
+// a newer app on GitHub: says so once per version, the button opens the download
+async function checkNew() {
+  try {
+    const r = await fetch("https://api.github.com/repos/prefabz/drags-app/releases/latest", { signal: AbortSignal.timeout(10_000) });
+    const tag = r.ok ? String((await r.json()).tag_name ?? "") : "";
+    if (!/^v\d+\.\d+\.\d+$/.test(tag) || !newer(tag, app.getVersion()) || cfg.told === tag || !win) return;
+    cfg.told = tag; save();
+    const { response } = await dialog.showMessageBox(win, { type: "info", title: "New version", buttons: ["Download", "Later"], cancelId: 1, message: "A new drags.lol app is ready.", detail: "Download it and open it. It takes over from this one, and you stay logged in." });
+    if (response === 0) shell.openExternal("https://github.com/prefabz/drags-app/releases/latest/download/drags.lol-Setup.exe");
+  } catch {}
+}
 
 // ---- the main window: the site itself ----
 const ours = (url) => { try { const u = new URL(url); return u.protocol === "https:" && /^(www\.)?drags\.lol$/.test(u.hostname); } catch { return false; } };
@@ -173,6 +197,8 @@ function keepAudio() {
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => {
   cfg = { ...cfg, ...load() };
+  protocol.handle("drags-voice", (q) => answer(q.url, voice, picked, SITE));
+  voice.start();
   menu();
   hookAuth();
   keepAudio();
@@ -181,12 +207,21 @@ app.whenReady().then(() => {
     room = TEST_ROOM; restartPlayers();
     for (const k of ["tts", "sounds"]) players[k] && players[k].webContents.on("did-finish-load", () => console.log("TEST player loaded", k));
     setTimeout(async () => { const w = players.tts; const r = await w.webContents.executeJavaScript(`new Audio(${JSON.stringify(`${SITE}/api/live/tts?room=${TEST_ROOM}&prev=1`)}).play().then(() => "played", (e) => "fail " + e)`); console.log("TEST preview", r); }, 8000);
+    // the free voice, asked for the way the TTS page on the site does it
+    setTimeout(async () => {
+      const js = `(async () => { const r = await fetch("drags-voice://app/ready").then((x) => x.json(), (e) => String(e)); const t = performance.now();
+        const a = new Audio("drags-voice://app/say?t=" + encodeURIComponent("yo that was crazy bro")); const p = await new Promise((ok) => { a.onended = () => ok("played to the end, " + a.duration.toFixed(2) + " s"); a.onerror = () => ok("error"); a.onplaying = () => { window.__s = Math.round(performance.now() - t); }; a.play().catch((e) => ok(String(e))); });
+        const no = await fetch("drags-voice://app/say?t=%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82").then((x) => x.status); return JSON.stringify({ at: location.origin, r, p, started: window.__s + " ms", otherAlphabet: no, ua: navigator.userAgent.match(/drags\\.lol\\/[\\d.]+/)?.[0] }); })()`;
+      console.log("TEST voice", await players.tts.webContents.executeJavaScript(js).catch((e) => String(e)));
+    }, 6000);
     // the Google button and an outside link, as the site window would hit them
     setTimeout(() => { win.webContents.executeJavaScript(`location.href = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x"`); }, 12000);
     setTimeout(() => { win.webContents.executeJavaScript(`location.href = "https://www.tiktok.com/@prefabz"`); }, 13000);
     setTimeout(() => console.log("TEST site url", win.webContents.getURL()), 15000);
     return;
   }
+  setTimeout(checkNew, 20_000); setInterval(checkNew, 12 * 3600_000);
   if (!cfg.seen || process.argv.some((a) => a.startsWith("--shot="))) openSetup();
 });
 app.on("window-all-closed", () => app.quit());
+app.on("will-quit", () => voice.stop());

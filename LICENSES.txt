@@ -1,0 +1,8 @@
+The free voice in this app is made with:
+
+Kokoro-82M (voice model and voices), by hexgrad. Apache License 2.0. https://huggingface.co/hexgrad/Kokoro-82M
+  as converted by onnx-community. https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
+Misaki (pronunciation dictionary), by hexgrad. Apache License 2.0. https://github.com/hexgrad/misaki
+ONNX Runtime, by Microsoft. MIT License. https://github.com/microsoft/onnxruntime
+
+The Apache License 2.0 in full: https://www.apache.org/licenses/LICENSE-2.0

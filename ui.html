@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src drags-voice:">
 <title>drags.lol app setup</title>
 <style>
   :root { --bg:#0d100b; --panel:#181e14; --panel2:#1f2719; --line:#2c3624; --ink:#eef3e4; --mute:#93a087; --lime:#b8ff3c; --lime-ink:#142100; --pink:#ff4f9e; }
@@ -32,6 +32,10 @@
   .go { background: var(--lime); color: var(--lime-ink); }
   .ghost { background: var(--panel2); color: var(--ink); border: 2px solid var(--line); }
   .big:disabled { opacity: .5; cursor: default; }
+  .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .v { background: var(--panel2); color: var(--ink); border: 2px solid var(--line); border-radius: 14px; padding: 13px 14px; font: inherit; font-weight: 800; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 10px; }
+  .v::before { content: ""; border: 8px solid transparent; border-left: 12px solid var(--mute); margin-right: -6px; }
+  .v.is { border-color: var(--lime); background: #223010; } .v.is::before { border-left-color: var(--lime); }
 </style>
 </head>
 <body>
@@ -64,13 +68,30 @@
     <div class="tog" id="t-sounds"><span>Sound Alerts</span><span class="sw"></span></div>
   </div>
 
+  <div class="card">
+    <div class="on" style="font-size:19px">Free voice, no limit</div>
+    <div class="sub">Made on your PC. Click one to hear it and use it.</div>
+    <div class="vs" id="vs"></div>
+  </div>
+
   <button class="big go" id="test">PLAY TEST SOUND</button>
   <button class="big ghost" id="done">DONE</button>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
   let st = { room: null, tts: true, sounds: true };
+  let hear = null;
+  const voices = () => {
+    const box = $("vs"); if (!st.voices) return;
+    if (!box.children.length) for (const [id, name] of Object.entries(st.voices)) {
+      const b = document.createElement("button"); b.className = "v"; b.dataset.v = id; b.textContent = name;
+      b.onclick = () => { st.voice = id; draw(); da.voice(id); if (hear) hear.pause(); hear = new Audio("drags-voice://app/say?v=" + id + "&t=" + encodeURIComponent("Yo, welcome to the stream! Thank you for the rose.")); hear.play().catch(() => {}); };
+      box.append(b);
+    }
+    for (const b of box.children) b.classList.toggle("is", b.dataset.v === st.voice);
+  };
   const draw = () => {
+    voices();
     $("t-tts").classList.toggle("is", st.tts);
     $("t-sounds").classList.toggle("is", st.sounds);
     const on = !!st.room && (st.tts || st.sounds);
